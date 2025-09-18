@@ -1,0 +1,102 @@
+version: '3.8'
+
+services:
+  # Serviço de Frontend (React + Vite)
+  frontend:
+    build:
+      context: ./frontend
+    container_name: frontend_app
+    ports:
+      - "${FRONTEND_PORT}:${FRONTEND_PORT}"
+    volumes:
+      # Mapeia o código-fonte local para o container para habilitar o hot-reloading.
+      # NOTA: Crie os diretórios ./frontend/src e ./frontend/public no seu host.
+      - ./frontend:/usr/src/app
+      # Evita que o node_modules local sobrescreva o do container.
+      - /usr/src/app/node_modules
+    environment:
+      - VITE_APP_API_URL=/api
+    command: npm run dev -- --host 0.0.0.0 --port ${FRONTEND_PORT}
+    networks:
+      - fullstack-network
+    restart: unless-stopped
+
+  # Serviço de Backend (NestJS)
+  backend:
+    build:
+      context: ./backend
+    container_name: backend_app
+    ports:
+      - "${BACKEND_PORT}:${BACKEND_PORT}"
+    volumes:
+      # Mapeia o código-fonte local para o container para habilitar o hot-reloading.
+      # NOTA: Crie o diretório ./backend/src no seu host.
+      - ./backend:/usr/src/app
+      # Evita que o node_modules local sobrescreva o do container.
+      - /usr/src/app/node_modules
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:${DB_PORT}/${POSTGRES_DB}
+      - PORT=${BACKEND_PORT}
+    depends_on:
+      - db
+    command: npm run start:dev
+    networks:
+      - fullstack-network
+    restart: unless-stopped
+
+  # Serviço de Banco de Dados (PostgreSQL)
+  db:
+    image: postgres:14-alpine
+    container_name: postgres_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "${DB_PORT}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - fullstack-network
+    restart: unless-stopped
+
+  # Serviço de Admin do Banco de Dados (pgAdmin)
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: pgadmin_tool
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD}
+    ports:
+      - "${PGADMIN_PORT}:80"
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+    depends_on:
+      - db
+    networks:
+      - fullstack-network
+    restart: unless-stopped
+
+  # Serviço de Proxy Reverso (Nginx)
+  nginx:
+    build:
+      context: ./nginx
+    container_name: nginx_proxy
+    ports:
+      - "${NGINX_PORT}:80"
+    depends_on:
+      - frontend
+      - backend
+    networks:
+      - fullstack-network
+    restart: always
+
+# Define a rede customizada para a comunicação entre os serviços
+networks:
+  fullstack-network:
+    driver: bridge
+
+# Define os volumes para persistência de dados
+volumes:
+  postgres-data:
+  pgadmin-data:
